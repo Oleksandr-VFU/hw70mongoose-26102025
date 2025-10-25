@@ -196,28 +196,56 @@ const techArticles = await ArticleModel.getByTags(techTags);
 
 ## **Тестування нових функцій** 🧪
 
-### **Тестування курсорів**
+### **Тестування курсорів з пагінацією**
 
-**Отримати користувачів через курсор:**
+**Отримати користувачів через курсор (базовий запит):**
 ```bash
 GET http://localhost:3000/users/cursor
+```
+
+**Отримати користувачів з пагінацією:**
+```bash
+# Перші 50 користувачів
+GET http://localhost:3000/users/cursor?limit=50&skip=0
+
+# Наступні 50 користувачів  
+GET http://localhost:3000/users/cursor?limit=50&skip=50
+```
+
+**Отримати статті з пагінацією:**
+```bash
+# Перші 25 статей
+GET http://localhost:3000/articles/cursor?limit=25&skip=0
+
+# Наступні 25 статей
+GET http://localhost:3000/articles/cursor?limit=25&skip=25
 ```
 
 **Очікувана відповідь:**
 ```json
 {
+  "success": true,
   "message": "Отримано 13 користувачів за допомогою курсора",
-  "method": "cursor",
-  "users": [
-    {
-      "_id": "ObjectId",
-      "id": 1,
-      "name": "John Doe",
-      "email": "admin@example.com",
-      "role": "admin",
-      "age": 35
+  "data": {
+    "method": "cursor",
+    "users": [
+      {
+        "_id": "ObjectId",
+        "id": 1,
+        "name": "John Doe",
+        "email": "admin@example.com",
+        "role": "admin",
+        "age": 35
+      }
+    ],
+    "count": 13,
+    "hasMore": false,
+    "pagination": {
+      "skip": 0,
+      "limit": 1000,
+      "returned": 13
     }
-  ]
+  }
 }
 ```
 
@@ -229,16 +257,26 @@ GET http://localhost:3000/articles/cursor
 **Очікувана відповідь:**
 ```json
 {
+  "success": true,
   "message": "Отримано 11 статей за допомогою курсора",
-  "method": "cursor",
-  "articles": [
-    {
-      "_id": "ObjectId",
-      "title": "Стаття про MongoDB",
-      "author": "John Doe",
-      "createdAt": "2024-10-24T10:00:00.000Z"
+  "data": {
+    "method": "cursor",
+    "articles": [
+      {
+        "_id": "ObjectId",
+        "title": "Стаття про MongoDB",
+        "author": "John Doe",
+        "createdAt": "2024-10-24T10:00:00.000Z"
+      }
+    ],
+    "count": 11,
+    "hasMore": false,
+    "pagination": {
+      "skip": 0,
+      "limit": 1000,
+      "returned": 11
     }
-  ]
+  }
 }
 ```
 
@@ -252,17 +290,20 @@ GET http://localhost:3000/users/statistics
 **Очікувана відповідь:**
 ```json
 {
-  "message": "Статистика користувачів",
-  "method": "aggregation",
-  "statistics": {
-    "totalUsers": 13,
-    "activeUsers": 11,
-    "byRole": [
-      { "_id": "admin", "count": 2 },
-      { "_id": "user", "count": 8 },
-      { "_id": "editor", "count": 2 },
-      { "_id": "moderator", "count": 1 }
-    ]
+  "success": true,
+  "message": "Статистика користувачів успішно отримана",
+  "data": {
+    "method": "aggregation",
+    "statistics": {
+      "totalUsers": 13,
+      "activeUsers": 11,
+      "roleStats": {
+        "admin": 2,
+        "user": 8,
+        "editor": 2,
+        "moderator": 1
+      }
+    }
   }
 }
 ```
@@ -275,16 +316,23 @@ GET http://localhost:3000/articles/statistics
 **Очікувана відповідь:**
 ```json
 {
-  "message": "Статистика статей",
-  "method": "aggregation",
-  "statistics": {
-    "totalArticles": 11,
-    "publishedArticles": 9,
-    "byAuthor": [
-      { "_id": "John Doe", "count": 3 },
-      { "_id": "Jane Smith", "count": 2 },
-      { "_id": "Bob Wilson", "count": 2 }
-    ]
+  "success": true,
+  "message": "Статистика статей успішно отримана",
+  "data": {
+    "method": "aggregation",
+    "statistics": {
+      "totalArticles": 11,
+      "publishedArticles": 9,
+      "totalViews": 150,
+      "totalLikes": 45,
+      "avgViews": 13.6,
+      "avgLikes": 4.1,
+      "categoriesStats": {
+        "Технології": 5,
+        "Спорт": 3,
+        "Освіта": 3
+      }
+    }
   }
 }
 ```
@@ -662,16 +710,81 @@ curl -X GET "http://localhost:3000/articles/statistics" \
 
 ---
 
+## **Оптимізація та продуктивність** ⚡
+
+### **Уніфікований формат API відповідей**
+
+Всі ендпоінти тепер повертають єдиний формат:
+```json
+{
+  "success": true|false,
+  "message": "Описове повідомлення",
+  "data": {
+    // Корисні дані або null при помилці
+  }
+}
+```
+
+**Переваги:**
+- 🎯 Покращена читабельність коду
+- 🔗 Сумісність з фронтенд-додатками
+- 🛠️ Стандартизована обробка помилок
+
+### **Пагінація курсорів**
+
+Курсори тепер підтримують пагінацію для запобігання переповненню пам'яті:
+
+**Параметри:**
+- `limit` - максимальна кількість документів (за замовчуванням: 1000)
+- `skip` - кількість документів для пропуску (за замовчуванням: 0)
+
+**Приклади:**
+```bash
+# Перші 100 записів
+GET /users/cursor?limit=100&skip=0
+
+# Наступні 100 записів  
+GET /users/cursor?limit=100&skip=100
+```
+
+### **Індекси для оптимізації**
+
+Додано методи для створення оптимізуючих індексів:
+
+**UserModel.createOptimizationIndexes():**
+- `{ "email": 1 }` - унікальний індекс для швидкого пошуку
+- `{ "role": 1 }` - індекс для фільтрації за роллю
+- `{ "isActive": 1 }` - індекс для фільтрації активних користувачів
+- `{ "isActive": 1, "role": 1 }` - складений індекс
+
+**ArticleModel.createOptimizationIndexes():**
+- `{ "isPublished": 1 }` - індекс для фільтрації опублікованих статей
+- `{ "category": 1 }` - індекс для групування за категоріями
+- `{ "createdAt": -1 }` - індекс для сортування за датою
+- `{ "authorId": 1 }` - індекс для пошуку за автором
+
+**Створення індексів при запуску:**
+```javascript
+// Викликати при ініціалізації додатку
+await UserModel.createOptimizationIndexes();
+await ArticleModel.createOptimizationIndexes();
+```
+
+---
+
 ## **Висновки** 🎯
 
 Цей проект демонструє:
-1. **Ефективну роботу з курсорами** для обробки великих даних
+1. **Ефективну роботу з курсорами** для обробки великих даних з пагінацією
 2. **Агрегаційні запити MongoDB** для отримання статистики
 3. **Інтеграцію з Express.js** для створення RESTful API
 4. **Практичне використання** MongoDB Driver 6.20.0
+5. **Оптимізацію продуктивності** через індекси та пагінацію
 
 **Основні досягнення:**
-- ✅ Реалізовано cursor-based ітерацію в моделях
+- ✅ Реалізовано cursor-based ітерацію в моделях з пагінацією
 - ✅ Створено агрегаційні pipeline для статистики
 - ✅ Додано API ендпоінти для тестування функціональності
+- ✅ Уніфіковано формат API відповідей
+- ✅ Додано оптимізуючі індекси для продуктивності
 - ✅ Написано повну документацію з прикладами

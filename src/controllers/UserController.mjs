@@ -276,16 +276,32 @@ export class UserController {
   // GET /users/cursor - отримання користувачів з використанням курсора
   static async getUsersWithCursor(req, res) {
     try {
-      const users = await UserModel.getAllWithCursor();
+      const { limit, skip } = req.query;
+      const options = {
+        limit: limit ? parseInt(limit) : 1000,
+        skip: skip ? parseInt(skip) : 0
+      };
+      
+      const result = await UserModel.getAllWithCursor(options);
       
       res.json({
-        message: `Отримано ${users.length} користувачів за допомогою курсора`,
-        method: 'cursor',
-        users: users
+        success: true,
+        message: `Отримано ${result.count} користувачів за допомогою курсора`,
+        data: {
+          method: 'cursor',
+          users: result.users,
+          count: result.count,
+          hasMore: result.hasMore,
+          pagination: result.pagination
+        }
       });
     } catch (error) {
       console.error('Помилка отримання користувачів з курсором:', error);
-      res.status(500).json({ error: 'Помилка сервера' });
+      res.status(500).json({ 
+        success: false,
+        message: 'Помилка сервера при отриманні користувачів',
+        data: null
+      });
     }
   }
 
@@ -295,13 +311,20 @@ export class UserController {
       const statistics = await UserModel.getStatistics();
       
       res.json({
-        message: 'Статистика користувачів',
-        method: 'aggregation',
-        statistics: statistics
+        success: true,
+        message: 'Статистика користувачів успішно отримана',
+        data: {
+          method: 'aggregation',
+          statistics: statistics
+        }
       });
     } catch (error) {
       console.error('Помилка отримання статистики користувачів:', error);
-      res.status(500).json({ error: 'Помилка сервера' });
+      res.status(500).json({ 
+        success: false,
+        message: 'Помилка сервера при отриманні статистики користувачів',
+        data: null
+      });
     }
   }
 }

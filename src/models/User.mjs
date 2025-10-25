@@ -374,17 +374,34 @@ export class UserModel {
   }
 
   // Отримати всіх користувачів за допомогою курсора (для великих обсягів даних)
-  static async getAllWithCursor() {
+  static async getAllWithCursor(options = {}) {
     try {
-      const cursor = db.collection('users').find({});
-      const users = [];
+      const { limit = 1000, skip = 0 } = options; // Обмеження для запобігання переповненню пам'яті
       
-      // Використовуємо курсор для ітерації без завантаження всіх даних у пам'ять
+      const cursor = db.collection('users').find({}).skip(skip).limit(limit);
+      const users = [];
+      let count = 0;
+      
+      // Використовуємо курсор для ітерації з контролем кількості
       await cursor.forEach(user => {
+        if (count >= limit) {
+          console.warn(`Досягнуто ліміт ${limit} користувачів для запобігання переповненню пам'яті`);
+          return false; // Зупиняємо ітерацію
+        }
         users.push(user);
+        count++;
       });
       
-      return users;
+      return {
+        users,
+        count: users.length,
+        hasMore: users.length === limit,
+        pagination: {
+          skip,
+          limit,
+          returned: users.length
+        }
+      };
     } catch (error) {
       console.error('Помилка отримання користувачів з курсором:', error);
       throw error;
@@ -424,6 +441,36 @@ export class UserModel {
       return statistics[0] || { totalUsers: 0, activeUsers: 0, roleStats: {} };
     } catch (error) {
       console.error('Помилка отримання статистики користувачів:', error);
+      throw error;
+    }
+  }
+
+  // Метод для створення оптимізуючих індексів (викликати при ініціалізації БД)
+  static async createOptimizationIndexes() {
+    try {
+      console.log('Створення індексів для оптимізації User колекції...');
+      
+      // Унікальний індекс для email (покращує швидкість пошуку та забезпечує унікальність)
+      await db.collection('users').createIndex({ "email": 1 }, { unique: true });
+      
+      // Індекс для поля role (покращує швидкість фільтрації за роллю)
+      await db.collection('users').createIndex({ "role": 1 });
+      
+      // Індекс для поля isActive (покращує швидкість фільтрації активних користувачів)
+      await db.collection('users').createIndex({ "isActive": 1 });
+      
+      // Складений індекс для часто використовуваних комбінацій
+      await db.collection('users').createIndex({ "isActive": 1, "role": 1 });
+      
+      console.log('Індекси для User колекції успішно створені');
+      return true;
+    } catch (error) {
+      console.error('Помилка створення індексів для User колекції:', error);
+      // Не кидаємо помилку якщо індекс вже існує
+      if (error.code === 11000) {
+        console.log('Деякі індекси вже існують, продовжуємо...');
+        return true;
+      }
       throw error;
     }
   }

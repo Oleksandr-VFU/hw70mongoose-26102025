@@ -313,16 +313,32 @@ export class ArticleController {
   // GET /articles/cursor - отримання статей з використанням курсора
   static async getArticlesWithCursor(req, res) {
     try {
-      const articles = await ArticleModel.getAllWithCursor();
+      const { limit, skip } = req.query;
+      const options = {
+        limit: limit ? parseInt(limit) : 1000,
+        skip: skip ? parseInt(skip) : 0
+      };
+      
+      const result = await ArticleModel.getAllWithCursor(options);
       
       res.json({
-        message: `Отримано ${articles.length} статей за допомогою курсора`,
-        method: 'cursor',
-        articles: articles
+        success: true,
+        message: `Отримано ${result.count} статей за допомогою курсора`,
+        data: {
+          method: 'cursor',
+          articles: result.articles,
+          count: result.count,
+          hasMore: result.hasMore,
+          pagination: result.pagination
+        }
       });
     } catch (error) {
       console.error('Помилка отримання статей з курсором:', error);
-      res.status(500).json({ error: 'Помилка сервера' });
+      res.status(500).json({ 
+        success: false,
+        message: 'Помилка сервера при отриманні статей',
+        data: null
+      });
     }
   }
 
@@ -332,13 +348,20 @@ export class ArticleController {
       const statistics = await ArticleModel.getStatistics();
       
       res.json({
-        message: 'Статистика статей',
-        method: 'aggregation',
-        statistics: statistics
+        success: true,
+        message: 'Статистика статей успішно отримана',
+        data: {
+          method: 'aggregation', 
+          statistics: statistics
+        }
       });
     } catch (error) {
       console.error('Помилка отримання статистики статей:', error);
-      res.status(500).json({ error: 'Помилка сервера' });
+      res.status(500).json({ 
+        success: false,
+        message: 'Помилка сервера при отриманні статистики статей',
+        data: null
+      });
     }
   }
 }

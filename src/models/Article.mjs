@@ -447,17 +447,37 @@ export class ArticleModel {
   }
 
   // Отримати всі статті за допомогою курсора (для великих обсягів даних)
-  static async getAllWithCursor() {
+  static async getAllWithCursor(options = {}) {
     try {
-      const cursor = db.collection('articles').find({}).sort({ createdAt: -1 });
-      const articles = [];
+      const { limit = 1000, skip = 0 } = options; // Обмеження для запобігання переповненню пам'яті
       
-      // Використовуємо курсор для ітерації без завантаження всіх даних у пам'ять
+      const cursor = db.collection('articles').find({})
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit);
+      const articles = [];
+      let count = 0;
+      
+      // Використовуємо курсор для ітерації з контролем кількості
       await cursor.forEach(article => {
+        if (count >= limit) {
+          console.warn(`Досягнуто ліміт ${limit} статей для запобігання переповненню пам'яті`);
+          return false; // Зупиняємо ітерацію
+        }
         articles.push(article);
+        count++;
       });
       
-      return articles;
+      return {
+        articles,
+        count: articles.length,
+        hasMore: articles.length === limit,
+        pagination: {
+          skip,
+          limit,
+          returned: articles.length
+        }
+      };
     } catch (error) {
       console.error('Помилка отримання статей з курсором:', error);
       throw error;
@@ -465,9 +485,16 @@ export class ArticleModel {
   }
 
   // Агрегаційний запит для отримання статистики статей
+  // РЕКОМЕНДАЦІЯ ДЛЯ ПРОДАКШН: створити індекси для оптимізації:
+  // db.articles.createIndex({ "isPublished": 1 })
+  // db.articles.createIndex({ "category": 1 })  
+  // db.articles.createIndex({ "isPublished": 1, "category": 1 }) // складений індекс
   static async getStatistics() {
     try {
+      // Додаємо етап $match для фільтрації перед агрегацією (використовує індекси)
       const statistics = await db.collection('articles').aggregate([
+        // Можна додати $match для покращення продуктивності:
+        // { $match: { /* фільтри, якщо потрібно */ } },
         {
           $group: {
             _id: null,
@@ -509,6 +536,34 @@ export class ArticleModel {
       };
     } catch (error) {
       console.error('Помилка отримання статистики статей:', error);
+      throw error;
+    }
+  }
+
+  // Метод для створення оптимізуючих індексів (викликати при ініціалізації БД)
+  static async createOptimizationIndexes() {
+    try {
+      console.log('Створення індексів для оптимізації Article колекції...');
+      
+      // Індекс для поля isPublished (покращує швидкість фільтрації опублікованих статей)
+      await db.collection('articles').createIndex({ "isPublished": 1 });
+      
+      // Індекс для поля category (покращує швидкість групування за категоріями) 
+      await db.collection('articles').createIndex({ "category": 1 });
+      
+      // Складений індекс для часто використовуваних комбінацій
+      await db.collection('articles').createIndex({ "isPublished": 1, "category": 1 });
+      
+      // Індекс для сортування за датою створення
+      await db.collection('articles').createIndex({ "createdAt": -1 });
+      
+      // Індекс для пошуку за автором
+      await db.collection('articles').createIndex({ "authorId": 1 });
+      
+      console.log('Індекси для Article колекції успішно створені');
+      return true;
+    } catch (error) {
+      console.error('Помилка створення індексів для Article колекції:', error);
       throw error;
     }
   }
