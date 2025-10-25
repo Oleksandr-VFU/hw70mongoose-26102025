@@ -44,11 +44,13 @@ async function connectToMongoDB() {
 // Функція для закриття з'єднання
 async function closeMongoDB() {
   try {
-    await client.close();
-    console.log('✅ MongoDB з\'єднання закрито');
+    if (client) {
+      await client.close();
+      console.log('✅ MongoDB з\'єднання закрито');
+    }
   } catch (error) {
     console.error('❌ Помилка при закритті MongoDB:', error);
-    throw error;
+    // Не кидаємо помилку, щоб не заблокувати процес завершення
   }
 }
 

@@ -127,20 +127,57 @@ async function startServer() {
     });
     
     // Обробка коректного закриття сервера
-    process.on('SIGINT', async () => {
-      console.log('\n⏹️ Отримано сигнал SIGINT. Закриваємо сервер...');
+    let isShuttingDown = false;
+    
+    const gracefulShutdown = async (signal) => {
+      if (isShuttingDown) {
+        console.log('⚠️ Процес завершення вже запущено...');
+        return;
+      }
+      
+      isShuttingDown = true;
+      console.log(`\n⏹️ Отримано сигнал ${signal}. Закриваємо сервер...`);
       
       try {
+        // Закриваємо MongoDB з'єднання
         await closeMongoDB();
         
+        // Закриваємо сервер і примусово завершуємо всі підключення
         server.close(() => {
           console.log('✅ Express сервер закрито');
           process.exit(0);
         });
+        
+        // Примусово закриваємо всі активні підключення (якщо підтримується)
+        if (typeof server.closeAllConnections === 'function') {
+          server.closeAllConnections();
+          console.log('🔌 Всі підключення закрито');
+        }
+        
+        // Якщо процес не завершився протягом 3 секунд, примусово завершуємо
+        setTimeout(() => {
+          console.log('⚠️ Примусове завершення процесу через таймаут...');
+          process.exit(0);
+        }, 3000);
+        
       } catch (error) {
         console.error('❌ Помилка при закритті:', error);
         process.exit(1);
       }
+    };
+    
+    process.on('SIGINT', () => gracefulShutdown('SIGINT'));
+    process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
+    
+    // Обробка неперехоплених помилок
+    process.on('uncaughtException', (error) => {
+      console.error('❌ Неперехоплена помилка:', error);
+      gracefulShutdown('uncaughtException');
+    });
+    
+    process.on('unhandledRejection', (reason, promise) => {
+      console.error('❌ Неперехоплене відхилення Promise:', reason);
+      gracefulShutdown('unhandledRejection');
     });
     
   } catch (error) {
