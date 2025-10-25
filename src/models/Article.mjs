@@ -174,22 +174,6 @@ export class ArticleModel {
     }
   }
 
-  // Отримати статистику статей
-  static async getStats() {
-    try {
-      const total = await db.collection('articles').countDocuments();
-      const published = await db.collection('articles').countDocuments({ isPublished: true });
-      const byCategory = await db.collection('articles').aggregate([
-        { $group: { _id: '$category', count: { $sum: 1 } } }
-      ]).toArray();
-      
-      return { total, published, byCategory };
-    } catch (error) {
-      console.error('Помилка отримання статистики статей:', error);
-      throw error;
-    }
-  }
-
   // Додати одну статтю до MongoDB (insertOne)
   static async insertOne(articleData) {
     try {

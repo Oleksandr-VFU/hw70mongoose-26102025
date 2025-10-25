@@ -46,11 +46,25 @@ static async getAllWithCursor() {
 
 ### **Методи пошуку та фільтрації** 🔍
 
-**UserModel.findByEmail()** - пошук користувача за email (для авторизації):
+#### **Пошук користувачів**
+
+**UserModel.findByEmail()** - пошук користувача за email (використовується для авторизації через Passport.js):
 ```javascript
 static async findByEmail(email) {
   const user = await db.collection('users').findOne({ email: email });
   return user;
+}
+```
+**Приклади використання:**
+```javascript
+// Знаходження користувача для входу
+const user = await UserModel.findByEmail('admin@example.com');
+// Повертає: { _id: 1, name: 'John Doe', email: 'admin@example.com', role: 'admin' }
+
+// Перевірка існування користувача при реєстрації
+const existingUser = await UserModel.findByEmail('newuser@example.com');
+if (existingUser) {
+  throw new Error('Користувач з таким email вже існує');
 }
 ```
 
@@ -61,6 +75,20 @@ static async getByRole(role) {
   return users;
 }
 ```
+**Приклади використання:**
+```javascript
+// Отримати всіх адміністраторів
+const admins = await UserModel.getByRole('admin');
+// Повертає: [{ _id: 1, name: 'John Doe', role: 'admin' }, ...]
+
+// Отримати модераторів
+const moderators = await UserModel.getByRole('moderator');
+
+// Отримати звичайних користувачів
+const users = await UserModel.getByRole('user');
+```
+
+#### **Пошук статей**
 
 **ArticleModel.getByAuthor()** - статті конкретного автора:
 ```javascript
@@ -71,6 +99,16 @@ static async getByAuthor(authorId) {
     .toArray();
   return articles;
 }
+```
+**Приклади використання:**
+```javascript
+// Знайти всі статті автора з ID = 1
+const johnArticles = await ArticleModel.getByAuthor(1);
+// Повертає: [{ _id: 1, title: 'MongoDB Tutorial', authorId: 1, createdAt: '...' }, ...]
+
+// Отримати останні статті конкретного автора
+const latestArticles = await ArticleModel.getByAuthor('123');
+// Результат автоматично сортується по даті створення (новіші спочатку)
 ```
 
 **ArticleModel.getByCategory()** - статті за категорією:
@@ -83,6 +121,18 @@ static async getByCategory(category) {
   return articles;
 }
 ```
+**Приклади використання:**
+```javascript
+// Знайти всі статті по технологіях
+const techArticles = await ArticleModel.getByCategory('Технології');
+// Повертає: [{ _id: 1, title: 'React Hooks', category: 'Технології' }, ...]
+
+// Знайти статті по спорту
+const sportsArticles = await ArticleModel.getByCategory('Спорт');
+
+// Знайти освітні статті
+const educationArticles = await ArticleModel.getByCategory('Освіта');
+```
 
 **ArticleModel.getByTags()** - пошук статей за тегами:
 ```javascript
@@ -94,6 +144,31 @@ static async getByTags(tags) {
   return articles;
 }
 ```
+**Приклади використання:**
+```javascript
+// Пошук статей за одним тегом
+const jsArticles = await ArticleModel.getByTags('JavaScript');
+// Повертає: [{ _id: 1, title: 'JS Tutorial', tags: ['JavaScript', 'Programming'] }, ...]
+
+// Пошук статей за кількома тегами
+const webArticles = await ArticleModel.getByTags(['HTML', 'CSS', 'JavaScript']);
+// Знаходить статті, які містять хоча б один з вказаних тегів
+
+// Пошук статей за масивом тегів
+const techTags = ['React', 'Node.js', 'MongoDB'];
+const techArticles = await ArticleModel.getByTags(techTags);
+```
+
+#### **API ендпоінти для методів пошуку**
+
+**Пошук користувачів:**
+- `GET /users/role/:role` - користувачі за роллю
+- `POST /auth/login` - використовує `findByEmail()` для автентифікації
+
+**Пошук статей:**
+- `GET /articles/author/:authorId` - статті за автором
+- `GET /articles/category/:category` - статті за категорією  
+- `GET /articles/tags?tags=tag1,tag2` - статті за тегами
 
 ### **Нові маршрути з курсорами** 🚀
 
@@ -225,6 +300,102 @@ GET http://localhost:3000/articles/statistics
 - **Pug + EJS шаблонізатори** з динамічним контентом
 - **Захищені маршрути** з ролями (admin, editor, moderator, user)
 - **Методи пошуку**: `getByRole()`, `getByAuthor()`, `getByCategory()`, `getByTags()`
+
+#### **Детальна інформація про Passport.js інтеграцію** 🔐
+
+**Роль методу `findByEmail()` в авторизації:**
+
+Метод `UserModel.findByEmail()` є ключовим компонентом системи автентифікації через Passport.js LocalStrategy. Ось як він працює:
+
+**1. Конфігурація в `src/config/passport.mjs`:**
+```javascript
+passport.use(new LocalStrategy({
+  usernameField: 'email',
+  passwordField: 'password'
+}, async (email, password, done) => {
+  try {
+    // Використовуємо findByEmail() для пошуку користувача
+    const user = await UserModel.findByEmail(email);
+    
+    if (!user) {
+      return done(null, false, { message: 'Невірний email або пароль' });
+    }
+    
+    // Перевірка пароля та повернення користувача
+    const isValidPassword = await bcrypt.compare(password, user.password);
+    if (!isValidPassword) {
+      return done(null, false, { message: 'Невірний email або пароль' });
+    }
+    
+    return done(null, user);
+  } catch (error) {
+    return done(error);
+  }
+}));
+```
+
+**2. Використання в контролері `src/controllers/UserController.mjs`:**
+```javascript
+// POST /auth/login - автентифікація користувача
+static loginUser(req, res, next) {
+  passport.authenticate('local', (err, user, info) => {
+    if (err) {
+      return next(err);
+    }
+    if (!user) {
+      return res.status(401).json({ 
+        error: info.message || 'Помилка автентифікації' 
+      });
+    }
+    
+    req.logIn(user, (err) => {
+      if (err) {
+        return next(err);
+      }
+      
+      // Користувач успішно автентифікований
+      return res.json({
+        message: 'Успішний вхід в систему',
+        user: {
+          id: user._id,
+          name: user.name,
+          email: user.email,
+          role: user.role
+        }
+      });
+    });
+  })(req, res, next);
+}
+```
+
+**3. Приклади API запитів з автентифікацією:**
+```bash
+# Вхід в систему через findByEmail()
+POST http://localhost:3000/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@example.com",
+  "password": "admin123"
+}
+
+# Відповідь при успішній автентифікації:
+{
+  "message": "Успішний вхід в систему",
+  "user": {
+    "id": 1,
+    "name": "John Doe",
+    "email": "admin@example.com",
+    "role": "admin"
+  }
+}
+```
+
+**4. Захищені маршрути що використовують результат findByEmail():**
+- `GET /protected` - доступ тільки автентифікованим користувачам
+- `GET /settings` - налаштування профілю
+- `POST /articles` - створення статей (потребує автентифікації)
+- `PUT/DELETE /articles/:id` - редагування (перевірка ролі автора)
 
 ### **Тестові акаунти**
 - `admin@example.com` / `admin123` - повний доступ
