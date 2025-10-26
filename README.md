@@ -1,293 +1,265 @@
-# Використання курсорів та агрегаційних запитів у MongoDB через сервер Express
+# Mongoose ODM інтеграція в Express.js проект
 
-**Автор:** Оleksandr Komnatskyi
-**Тема:** Курсори та агрегаційні запити в MongoDB  
-**Framework:** Express.js + MongoDB Node.js Driver  
-
----
-
-## **Опис проекту** 📋
-
-Цей проект демонструє практичне використання **курсорів (cursors)** та **агрегаційних запитів (aggregation pipelines)** у MongoDB через Express.js сервер. Проект базується на попередній роботі з MongoDB Atlas інтеграцією та додає нову функціональність для ефективної роботи з великими даними.
-
-## **Нова функціональність** ⭐
-
-### **Реалізація курсорів у моделях** 📊
-
-**UserModel.getAllWithCursor():**
-```javascript
-static async getAllWithCursor() {
-  const cursor = db.collection('users').find({});
-  const users = [];
-  
-  // Використовуємо курсор для ітерації без завантаження всіх даних у пам'ять
-  await cursor.forEach(user => {
-    users.push(user);
-  });
-  
-  return users;
-}
-```
-
-**ArticleModel.getAllWithCursor():**
-```javascript
-static async getAllWithCursor() {
-  const cursor = db.collection('articles').find({}).sort({ createdAt: -1 });
-  const articles = [];
-  
-  // Використовуємо курсор для ітерації без завантаження всіх даних у пам'ять
-  await cursor.forEach(article => {
-    articles.push(article);
-  });
-  
-  return articles;
-}
-```
-
-### **Методи пошуку та фільтрації** 🔍
-
-#### **Пошук користувачів**
-
-**UserModel.findByEmail()** - пошук користувача за email (використовується для авторизації через Passport.js):
-```javascript
-static async findByEmail(email) {
-  const user = await db.collection('users').findOne({ email: email });
-  return user;
-}
-```
-**Приклади використання:**
-```javascript
-// Знаходження користувача для входу
-const user = await UserModel.findByEmail('admin@example.com');
-// Повертає: { _id: 1, name: 'John Doe', email: 'admin@example.com', role: 'admin' }
-
-// Перевірка існування користувача при реєстрації
-const existingUser = await UserModel.findByEmail('newuser@example.com');
-if (existingUser) {
-  throw new Error('Користувач з таким email вже існує');
-}
-```
-
-**UserModel.getByRole()** - фільтрація користувачів за роллю:
-```javascript
-static async getByRole(role) {
-  const users = await db.collection('users').find({ role: role }).toArray();
-  return users;
-}
-```
-**Приклади використання:**
-```javascript
-// Отримати всіх адміністраторів
-const admins = await UserModel.getByRole('admin');
-// Повертає: [{ _id: 1, name: 'John Doe', role: 'admin' }, ...]
-
-// Отримати модераторів
-const moderators = await UserModel.getByRole('moderator');
-
-// Отримати звичайних користувачів
-const users = await UserModel.getByRole('user');
-```
-
-#### **Пошук статей**
-
-**ArticleModel.getByAuthor()** - статті конкретного автора:
-```javascript
-static async getByAuthor(authorId) {
-  const articles = await db.collection('articles')
-    .find({ authorId: parseInt(authorId) })
-    .sort({ createdAt: -1 })
-    .toArray();
-  return articles;
-}
-```
-**Приклади використання:**
-```javascript
-// Знайти всі статті автора з ID = 1
-const johnArticles = await ArticleModel.getByAuthor(1);
-// Повертає: [{ _id: 1, title: 'MongoDB Tutorial', authorId: 1, createdAt: '...' }, ...]
-
-// Отримати останні статті конкретного автора
-const latestArticles = await ArticleModel.getByAuthor('123');
-// Результат автоматично сортується по даті створення (новіші спочатку)
-```
-
-**ArticleModel.getByCategory()** - статті за категорією:
-```javascript
-static async getByCategory(category) {
-  const articles = await db.collection('articles')
-    .find({ category: category })
-    .sort({ createdAt: -1 })
-    .toArray();
-  return articles;
-}
-```
-**Приклади використання:**
-```javascript
-// Знайти всі статті по технологіях
-const techArticles = await ArticleModel.getByCategory('Технології');
-// Повертає: [{ _id: 1, title: 'React Hooks', category: 'Технології' }, ...]
-
-// Знайти статті по спорту
-const sportsArticles = await ArticleModel.getByCategory('Спорт');
-
-// Знайти освітні статті
-const educationArticles = await ArticleModel.getByCategory('Освіта');
-```
-
-**ArticleModel.getByTags()** - пошук статей за тегами:
-```javascript
-static async getByTags(tags) {
-  const articles = await db.collection('articles')
-    .find({ tags: { $in: Array.isArray(tags) ? tags : [tags] } })
-    .sort({ createdAt: -1 })
-    .toArray();
-  return articles;
-}
-```
-**Приклади використання:**
-```javascript
-// Пошук статей за одним тегом
-const jsArticles = await ArticleModel.getByTags('JavaScript');
-// Повертає: [{ _id: 1, title: 'JS Tutorial', tags: ['JavaScript', 'Programming'] }, ...]
-
-// Пошук статей за кількома тегами
-const webArticles = await ArticleModel.getByTags(['HTML', 'CSS', 'JavaScript']);
-// Знаходить статті, які містять хоча б один з вказаних тегів
-
-// Пошук статей за масивом тегів
-const techTags = ['React', 'Node.js', 'MongoDB'];
-const techArticles = await ArticleModel.getByTags(techTags);
-```
-
-#### **API ендпоінти для методів пошуку**
-
-**Пошук користувачів:**
-- `GET /users/role/:role` - користувачі за роллю
-- `POST /auth/login` - використовує `findByEmail()` для автентифікації
-
-**Пошук статей:**
-- `GET /articles/author/:authorId` - статті за автором
-- `GET /articles/category/:category` - статті за категорією  
-- `GET /articles/tags?tags=tag1,tag2` - статті за тегами
-
-### **Нові маршрути з курсорами** 🚀
-
-**GET /users/cursor** - отримання користувачів через курсор
-- **Логіка**: Використовує `cursor.forEach()` замість `toArray()`
-- **Переваги**: Ефективна пам'ять при роботі з великими колекціями
-- **Контролер**: `UserController.getUsersWithCursor()`
-
-**GET /articles/cursor** - отримання статей через курсор
-- **Логіка**: Курсор з сортуванням по даті створення
-- **Переваги**: Потокова обробка документів
-- **Контролер**: `ArticleController.getArticlesWithCursor()`
-
-### **Агрегаційні запити для статистики** 📈
-
-**GET /users/statistics** - загальна статистика користувачів
-- **Контролер**: `UserController.getUsersStatistics()`
-- **Агрегація**: Підрахунок загальної кількості та активних користувачів
-
-**GET /articles/statistics** - загальна статистика статей  
-- **Контролер**: `ArticleController.getArticlesStatistics()`
-- **Агрегація**: Підрахунок загальної кількості та опублікованих статей
+**Автор:** Oleksandr Komnatskyi  
+**Завдання:** Рефакторинг існуючого Express сервера для інтеграції з Mongoose  
+**Framework:** Express.js + Mongoose ODM + MongoDB Atlas  
 
 ---
 
-## **Тестування нових функцій** 🧪
+## **Мета проекту** 🎯
 
-### **Тестування курсорів з пагінацією**
+Це завдання є **продовженням проекту**, в якому вже реалізовано сервер на базі Express, що використовує MongoDB Atlas для зберігання даних та операції читання даних для їх відображення на сторінці сервера. 
 
-**Отримати користувачів через курсор (базовий запит):**
-```bash
-GET http://localhost:3000/users/cursor
+**Поточне завдання:** рефакторинг існуючої системи для **інтеграції з Mongoose**, що дозволить поліпшити структурування даних та оптимізувати взаємодію з базою даних.
+
+---
+
+## **Вихідний стан проекту** 📋
+
+### **Що вже було реалізовано:**
+✅ **Express.js сервер** з повнофункціональним REST API  
+✅ **MongoDB Atlas підключення** з MongoDB Node.js Driver  
+✅ **Операції читання даних** для відображення на сторінках сервера  
+✅ **CRUD операції** для користувачів та статей  
+✅ **Система автентифікації** з Passport.js  
+✅ **Шаблонізатори** Pug + EJS для рендерингу сторінок  
+✅ **Сесійне управління** з file storage  
+
+### **Що потребувало покращення:**
+❌ Відсутність схем даних та валідації  
+❌ Ручне управління з'єднанням з БД  
+❌ Складність підтримки коду без типізації  
+❌ Відсутність автоматичних timestamps  
+❌ Низька продуктивність через відсутність правильних індексів  
+
+## **Виконана інтеграція Mongoose** ⚡
+
+### **1. Заміна MongoDB Native Driver на Mongoose**
+- **До:** `MongoClient.connect()` з ручним управлінням з'єднанням
+- **Після:** `mongoose.connect()` з автоматичним пулом з'єднань та connection management
+
+### **2. Структурування даних через Mongoose схеми**
+- **User Schema** з валідацією email, ролей та автоматичними timestamps
+- **Article Schema** з валідацією категорій, тегів та лічильниками переглядів
+- **Автоматичні індекси** визначені на рівні схем для оптимізації запитів
+
+### **3. Рефакторинг контролерів для Mongoose patterns**
+- Конвертація всіх MongoDB native методів на Mongoose операції
+- **Збереження існуючого API** - всі endpoints працюють без змін
+- **Покращена обробка помилок** з валідацією Mongoose
+
+### **4. Оптимізація взаємодії з базою даних**
+- Впровадження **схемної валідації** замість ручної перевірки
+- **Автоматичне управління з'єднаннями** через Mongoose
+- **Кращі запити** з використанням Mongoose query builder
+
+---
+
+## **Результати інтеграції** 🎯
+
+### **Поліпшене структурування даних:**
+✅ **Централізовані схеми** замість розрізнених моделей  
+✅ **Автоматична валідація** на рівні бази даних  
+✅ **Типізація полів** з enum обмеженнями  
+✅ **Обов'язкові поля** та значення за замовчуванням  
+
+### **Оптимізована взаємодія з БД:**
+✅ **Connection pooling** автоматично керується Mongoose  
+✅ **Query optimization** через правильні індекси  
+✅ **Error handling** з детальними повідомленнями валідації  
+✅ **Middleware hooks** для pre/post операцій  
+
+### **Збережена функціональність:**
+✅ **Всі API endpoints** працюють без змін  
+✅ **Автентифікація** адаптована під Mongoose  
+✅ **Операції читання** оптимізовані для відображення  
+✅ **CRUD операції** покращені з валідацією  
+
+---
+
+## **Нова архітектура** 🏗️
+
+### **Mongoose схеми з валідацією**
+
+#### **User Schema (`src/models/User.mjs`)**
+```javascript
+const userSchema = new mongoose.Schema({
+  _id: { type: Number, required: true },
+  username: { type: String, required: true, trim: true },
+  email: { 
+    type: String, 
+    required: true, 
+    unique: true, 
+    lowercase: true,
+    validate: [validator.isEmail, 'Невірний формат email']
+  },
+  role: { 
+    type: String, 
+    enum: ['admin', 'moderator', 'user'], 
+    default: 'user' 
+  },
+  isActive: { type: Boolean, default: true }
+}, {
+  timestamps: true, // Автоматичні createdAt, updatedAt
+  versionKey: false
+});
+
+// Індекси для оптимізації
+userSchema.index({ email: 1 }, { unique: true });
+userSchema.index({ role: 1 });
+userSchema.index({ isActive: 1, role: 1 });
 ```
 
-**Отримати користувачів з пагінацією:**
-```bash
-# Перші 50 користувачів
-GET http://localhost:3000/users/cursor?limit=50&skip=0
+#### **Article Schema (`src/models/Article.mjs`)**
+```javascript
+const articleSchema = new mongoose.Schema({
+  _id: { type: Number, required: true },
+  title: { type: String, required: true, trim: true },
+  content: { 
+    type: String, 
+    required: true, 
+    minlength: [10, 'Контент повинен містити мінімум 10 символів']
+  },
+  category: { 
+    type: String, 
+    enum: ['technology', 'programming', 'design', 'business'],
+    required: true 
+  },
+  tags: [{ type: String, trim: true }],
+  status: { 
+    type: String, 
+    enum: ['draft', 'published', 'archived'], 
+    default: 'draft' 
+  },
+  views: { type: Number, default: 0 },
+  likes: { type: Number, default: 0 }
+}, {
+  timestamps: true,
+  versionKey: false
+});
 
-# Наступні 50 користувачів  
-GET http://localhost:3000/users/cursor?limit=50&skip=50
+// Індекси для продуктивності
+articleSchema.index({ category: 1 });
+articleSchema.index({ status: 1 });
+articleSchema.index({ createdAt: -1 });
+articleSchema.index({ authorId: 1 });
 ```
 
-**Отримати статті з пагінацією:**
-```bash
-# Перші 25 статей
-GET http://localhost:3000/articles/cursor?limit=25&skip=0
+### **Конвертація методів контролерів**
 
-# Наступні 25 статей
-GET http://localhost:3000/articles/cursor?limit=25&skip=25
+#### **До (MongoDB Native):**
+```javascript
+// Старий спосіб
+static async getAll() {
+  const users = await db.collection('users').find({}).toArray();
+  return users;
+}
+
+static async create(userData) {
+  const result = await db.collection('users').insertOne(userData);
+  return { success: true, user: result };
+}
 ```
 
-**Очікувана відповідь:**
-```json
-{
-  "success": true,
-  "message": "Отримано 13 користувачів за допомогою курсора",
-  "data": {
-    "method": "cursor",
-    "users": [
-      {
-        "_id": "ObjectId",
-        "id": 1,
-        "name": "John Doe",
-        "email": "admin@example.com",
-        "role": "admin",
-        "age": 35
-      }
-    ],
-    "count": 13,
-    "hasMore": false,
-    "pagination": {
-      "skip": 0,
-      "limit": 1000,
-      "returned": 13
+#### **Після (Mongoose):**
+```javascript
+// Новий спосіб з валідацією
+static async getAllUsers(req, res) {
+  try {
+    const users = await UserModel.find({});
+    res.json(UserView.renderUsersList(users));
+  } catch (error) {
+    console.error('Помилка отримання користувачів:', error);
+    res.status(500).send('Помилка сервера');
+  }
+}
+
+static async createUser(req, res) {
+  try {
+    // Автоматична валідація схеми
+    const newUser = new UserModel(req.body);
+    const savedUser = await newUser.save();
+    res.status(201).json(UserView.renderCreated());
+  } catch (error) {
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ error: error.message });
     }
+    res.status(500).send('Помилка сервера');
   }
 }
 ```
 
-**Отримати статті через курсор:**
+---
+
+## **Ключові переваги Mongoose** ✨
+
+### **1. Схемна валідація**
+- Автоматична перевірка типів даних
+- Валідація email, enum значень
+- Обов'язкові поля та значення за замовчуванням
+
+### **2. Покращений розробницький досвід**
+- IntelliSense підтримка в IDE
+- Автоматичні timestamps (createdAt, updatedAt)
+- Зручні методи запитів
+
+### **3. Продуктивність**
+- Правильні індекси визначені в схемах
+- Автоматичне управління з'єднаннями
+- Оптимізація запитів через query builder
+
+### **4. Надійність**
+- Централізована валідація даних
+- Уніфіковані схеми для всього додатку
+- Кращу обробку помилок
+
+---
+
+## **API документація** 📋
+
+### **Основні CRUD операції (без змін для клієнтів)**
+
+#### **Користувачі:**
+- `GET /users` - отримати всіх користувачів
+- `GET /users/:id` - отримати користувача за ID
+- `POST /users` - створити нового користувача
+- `PUT /users/:id` - оновити користувача
+- `DELETE /users/:id` - видалити користувача
+
+#### **Статті:**
+- `GET /articles` - отримати всі статті
+- `GET /articles/:id` - отримати статтю за ID
+- `POST /articles` - створити нову статтю
+- `PUT /articles/:id` - оновити статтю
+- `DELETE /articles/:id` - видалити статтю
+
+#### **Розширені операції:**
+- `POST /users/insertMany` - створити багато користувачів
+- `PUT /users/updateOne` - оновити одного за фільтром
+- `PUT /users/updateMany` - оновити багатьох за фільтром
+- `DELETE /users/deleteMany` - видалити багатьох за фільтром
+
+### **Спеціальні ендпоінти з Mongoose**
+
+#### **Пагінація та курсори:**
 ```bash
-GET http://localhost:3000/articles/cursor
+# Отримати користувачів з пагінацією
+GET /users/cursor?limit=50&skip=0
+
+# Отримати статті з пагінацією  
+GET /articles/cursor?limit=25&skip=25
 ```
 
-**Очікувана відповідь:**
-```json
-{
-  "success": true,
-  "message": "Отримано 11 статей за допомогою курсора",
-  "data": {
-    "method": "cursor",
-    "articles": [
-      {
-        "_id": "ObjectId",
-        "title": "Стаття про MongoDB",
-        "author": "John Doe",
-        "createdAt": "2024-10-24T10:00:00.000Z"
-      }
-    ],
-    "count": 11,
-    "hasMore": false,
-    "pagination": {
-      "skip": 0,
-      "limit": 1000,
-      "returned": 11
-    }
-  }
-}
-```
-
-### **Тестування агрегаційних запитів**
-
-**Статистика користувачів:**
+#### **Статистика через Mongoose Aggregation:**
 ```bash
-GET http://localhost:3000/users/statistics
+# Статистика користувачів
+GET /users/statistics
+
+# Статистика статей
+GET /articles/statistics
 ```
 
-**Очікувана відповідь:**
+**Приклад відповіді статистики:**
 ```json
 {
   "success": true,
@@ -297,494 +269,159 @@ GET http://localhost:3000/users/statistics
     "statistics": {
       "totalUsers": 13,
       "activeUsers": 11,
-      "roleStats": {
+      "roleStatistics": {
         "admin": 2,
         "user": 8,
-        "editor": 2,
-        "moderator": 1
+        "moderator": 3
       }
     }
   }
 }
 ```
-
-**Статистика статей:**
-```bash
-GET http://localhost:3000/articles/statistics
-```
-
-**Очікувана відповідь:**
-```json
-{
-  "success": true,
-  "message": "Статистика статей успішно отримана",
-  "data": {
-    "method": "aggregation",
-    "statistics": {
-      "totalArticles": 11,
-      "publishedArticles": 9,
-      "totalViews": 150,
-      "totalLikes": 45,
-      "avgViews": 13.6,
-      "avgLikes": 4.1,
-      "categoriesStats": {
-        "Технології": 5,
-        "Спорт": 3,
-        "Освіта": 3
-      }
-    }
-  }
-}
-```
-```
-
-### **Успадкована функціональність** 🏗️
-
-**З попередніх проектів:**
-- **Express.js 5.1.0 сервер** з MongoDB Atlas інтеграцією
-- **Passport.js авторизація** з LocalStrategy (використовує `UserModel.findByEmail()`)
-- **Повний набір CRUD операцій** (insertOne/Many, updateOne/Many, replaceOne, deleteOne/Many, find)
-- **Безпечні сесії** з file storage та 13 користувачів + 11 статей  
-- **Pug + EJS шаблонізатори** з динамічним контентом
-- **Захищені маршрути** з ролями (admin, editor, moderator, user)
-- **Методи пошуку**: `getByRole()`, `getByAuthor()`, `getByCategory()`, `getByTags()`
-
-#### **Детальна інформація про Passport.js інтеграцію** 🔐
-
-**Роль методу `findByEmail()` в авторизації:**
-
-Метод `UserModel.findByEmail()` є ключовим компонентом системи автентифікації через Passport.js LocalStrategy. Ось як він працює:
-
-**1. Конфігурація в `src/config/passport.mjs`:**
-```javascript
-passport.use(new LocalStrategy({
-  usernameField: 'email',
-  passwordField: 'password'
-}, async (email, password, done) => {
-  try {
-    // Використовуємо findByEmail() для пошуку користувача
-    const user = await UserModel.findByEmail(email);
-    
-    if (!user) {
-      return done(null, false, { message: 'Невірний email або пароль' });
-    }
-    
-    // Перевірка пароля та повернення користувача
-    const isValidPassword = await bcrypt.compare(password, user.password);
-    if (!isValidPassword) {
-      return done(null, false, { message: 'Невірний email або пароль' });
-    }
-    
-    return done(null, user);
-  } catch (error) {
-    return done(error);
-  }
-}));
-```
-
-**2. Використання в контролері `src/controllers/UserController.mjs`:**
-```javascript
-// POST /auth/login - автентифікація користувача
-static loginUser(req, res, next) {
-  passport.authenticate('local', (err, user, info) => {
-    if (err) {
-      return next(err);
-    }
-    if (!user) {
-      return res.status(401).json({ 
-        error: info.message || 'Помилка автентифікації' 
-      });
-    }
-    
-    req.logIn(user, (err) => {
-      if (err) {
-        return next(err);
-      }
-      
-      // Користувач успішно автентифікований
-      return res.json({
-        message: 'Успішний вхід в систему',
-        user: {
-          id: user._id,
-          name: user.name,
-          email: user.email,
-          role: user.role
-        }
-      });
-    });
-  })(req, res, next);
-}
-```
-
-**3. Приклади API запитів з автентифікацією:**
-```bash
-# Вхід в систему через findByEmail()
-POST http://localhost:3000/auth/login
-Content-Type: application/json
-
-{
-  "email": "admin@example.com",
-  "password": "admin123"
-}
-
-# Відповідь при успішній автентифікації:
-{
-  "message": "Успішний вхід в систему",
-  "user": {
-    "id": 1,
-    "name": "John Doe",
-    "email": "admin@example.com",
-    "role": "admin"
-  }
-}
-```
-
-**4. Захищені маршрути що використовують результат findByEmail():**
-- `GET /protected` - доступ тільки автентифікованим користувачам
-- `GET /settings` - налаштування профілю
-- `POST /articles` - створення статей (потребує автентифікації)
-- `PUT/DELETE /articles/:id` - редагування (перевірка ролі автора)
-
-### **Тестові акаунти**
-- `admin@example.com` / `admin123` - повний доступ
-- `user@example.com` / `user123` - базовий доступ
-
-## Запуск проекту
-
-### 🚀 Швидкий старт для викладача/тестувальника
-
-**Без створення власного MongoDB Atlas - використайте готову БД:**
-
-```bash
-# 1. Встановіть залежності
-npm install
-
-# 2. Створіть .env файл з готовими налаштуваннями
-# Windows (PowerShell):
-copy .env.example .env
-# Linux/macOS:
-cp .env.example .env
-
-# 3. Запустіть сервер
-npm start
-```
-
-**Готово!** Додаток буде працювати з готовою базою даних (13 користувачів + 11 статей)
-- Сервер: http://localhost:3000
-- Логін: `admin@example.com` / `admin123`
 
 ---
 
-### ⚙️ Повна інсталяція для розробки
+## **Швидкий запуск** 🚀
 
-**Якщо потрібен повний доступ до БД (створення/редагування):**
-
-### 1. Встановлення
+### **1. Встановлення залежностей**
 ```bash
 npm install
 ```
 
-### 2. Налаштування MongoDB Atlas
-
-**🎯 ВАРІАНТ А: ГОТОВА БД (тільки читання - для перевірки)**
+### **2. Налаштування оточення**
 ```bash
-# Просто скопіюйте файл - налаштування вже готові
-# Windows (PowerShell):
-copy .env.example .env
-# Linux/macOS:
+# Скопіюйте налаштування
 cp .env.example .env
 ```
 
-**📚 ВАРІАНТ Б: ВЛАСНА БД (повний доступ - для розробки)**
+### **3. Запуск сервера**
+```bash
+npm start
+```
 
-1. **Створіть безкоштовний аккаунт на [MongoDB Atlas](https://www.mongodb.com/atlas)**
-2. **Створіть новий кластер** (безкоштовний M0 Sandbox)
-3. **Налаштуйте доступ до мережі:** додайте `0.0.0.0/0` (всі IP)
-4. **Створіть користувача бази даних** з правами читання/запису
+**Сервер доступний:** http://localhost:3000
+
+### **4. Тестові акаунти**
+- **Адмін:** `admin@example.com` / `admin123`
+- **Користувач:** `user@example.com` / `user123`
+
+---
+
+## **Налаштування MongoDB Atlas** ⚙️
+
+### **Швидкий старт (готова БД):**
+Використовуйте налаштування з `.env.example` - база даних вже налаштована з тестовими даними.
+
+### **Власна база даних:**
+
+1. **Створіть MongoDB Atlas аккаунт:** https://www.mongodb.com/atlas
+2. **Створіть безкоштовний кластер** (M0 Sandbox)
+3. **Налаштуйте доступ:** додайте `0.0.0.0/0` в Network Access
+4. **Створіть користувача БД** з правами читання/запису
 5. **Отримайте connection string** через "Connect" → "Connect your application"
 
-6. **Відредагуйте .env файл:**
+**Оновіть .env файл:**
 ```env
-# Замініть на ваш власний URI для повного доступу
 MONGODB_URI=mongodb+srv://your_username:your_password@your_cluster.mongodb.net/?retryWrites=true&w=majority
 DB_NAME=blog
 SESSION_SECRET=your-secure-secret-key
 PORT=3000
 ```
 
-### 3. Запуск сервера
+---
+
+## **Тестування API** 🧪
+
+### **Базові операції:**
 ```bash
-npm start
+# Отримати всіх користувачів
+curl http://localhost:3000/users
+
+# Отримати статистику
+curl http://localhost:3000/users/statistics
+
+# Створити користувача з валідацією
+curl -X POST http://localhost:3000/users \
+  -H "Content-Type: application/json" \
+  -d '{"username":"test","email":"test@example.com","role":"user"}'
 ```
 
-**🚀 При першому запуску автоматично:**
-- Підключиться до MongoDB Atlas
-- Створить базу даних `blog`
-- Додасть 13 користувачів та 11 статей
+### **Автентифікація:**
+```bash
+# Вхід в систему
+curl -X POST http://localhost:3000/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email":"admin@example.com","password":"admin123"}'
+```
 
-**⚠️ ВАЖЛИВО:** Без правильного .env файлу додаток не запуститься!
-
-Сервер доступний на: **http://localhost:3000**
+### **Валідація схем:**
+```bash
+# Спроба створити користувача з невірним email (отримаємо помилку валідації)
+curl -X POST http://localhost:3000/users \
+  -H "Content-Type: application/json" \
+  -d '{"username":"test","email":"invalid-email","role":"user"}'
+```
 
 ---
 
-## **Технічна документація** 📋
+## **Структура проекту** 📁
 
-### **Ключові файли для курсорів та агрегації**
-
-#### **Моделі з новими методами:**
-- `src/models/User.mjs` - методи `getAllWithCursor()`, `getStatistics()`, `findByEmail()`, `getByRole()`
-- `src/models/Article.mjs` - методи `getAllWithCursor()`, `getStatistics()`, `getByAuthor()`, `getByCategory()`, `getByTags()`
-
-#### **Контролери з новою логікою:**
-- `src/controllers/UserController.mjs` - `getUsersWithCursor()`, `getUserStatistics()`
-- `src/controllers/ArticleController.mjs` - `getArticlesWithCursor()`, `getArticleStatistics()`
-
-#### **Маршрути для тестування:**
-- `src/routes/users.mjs` - роути `/cursor` та `/statistics`
-- `src/routes/articles.mjs` - роути `/cursor` та `/statistics`
-
-#### **Додаткові можливості:**
-- **Passport.js інтеграція**: `UserModel.findByEmail()` для автентифікації
-- **Фільтрація даних**: методи пошуку за ролями, авторами, категоріями, тегами
-- **Безпечні утиліти**: `src/utils/userUtils.mjs` для роботи з req.user
-
-### **Environment налаштування**
-
-Створіть файл `.env` з файлу `.env.example`:
-```bash
-# Windows (PowerShell):
-copy .env.example .env
-
-# Linux/macOS:
-cp .env.example .env
 ```
-
-#### **Вміст файлу .env (скопіюйте з .env.example):**
-
-```env
-# Секрет для підпису сесій (ОБОВ'ЯЗКОВО змініть в продакшені!)
-SESSION_SECRET=your-super-secure-session-secret-here
-
-# Режим роботи (development/production)  
-NODE_ENV=development
-
-# Порт сервера
-PORT=3000
-
-# MongoDB Atlas підключення
-# ВАРІАНТ 1: Готова БД автора (readonly - для тестування/перевірки)
-MONGODB_URI=mongodb+srv://student_readonly:simple_password_123@cluster0.3cgin6c.mongodb.net/?retryWrites=true&w=majority&appName=Cluster0
-DB_NAME=blog
-
-# ВАРІАНТ 2: Власна БД (повний доступ - для розробки)
-# Розкоментуйте та замініть на ваші дані:
-# MONGODB_URI=mongodb+srv://your_username:your_password@your_cluster.mongodb.net/?retryWrites=true&w=majority&appName=YourApp
-# DB_NAME=blog
+src/
+├── config/
+│   ├── database.mjs     # Mongoose підключення
+│   └── passport.mjs     # Автентифікація з Mongoose
+├── models/
+│   ├── User.mjs         # Mongoose User схема
+│   ├── Article.mjs      # Mongoose Article схема
+│   └── index.mjs        # Експорт моделей
+├── controllers/
+│   ├── UserController.mjs    # Оновлені методи з Mongoose
+│   ├── ArticleController.mjs # Оновлені методи з Mongoose
+│   └── HomeController.mjs    # Головна сторінка
+├── routes/
+│   ├── users.mjs        # API роути користувачів
+│   ├── articles.mjs     # API роути статей
+│   └── auth.mjs         # Автентифікація роути
+├── data/
+│   └── seedDatabase.mjs # Ініціалізація з Mongoose
+└── server.mjs           # Express сервер
 ```
-
-**Пояснення змінних:**
-- `SESSION_SECRET` - секретний ключ для підпису сесій
-- `NODE_ENV` - режим роботи (`development` або `production`)
-- `PORT` - порт сервера (за замовчуванням 3000)
-- `MONGODB_URI` - connection string до MongoDB Atlas
-- `DB_NAME` - назва бази даних (`blog`)
-
-**🎯 Для швидкого запуску:** Використовуйте ВАРІАНТ 1 (готова БД) - просто скопіюйте .env.example в .env без змін.
-
-**📚 Для розробки:** Використовуйте ВАРІАНТ 2 - створіть власний MongoDB Atlas кластер та замініть дані.
-
-### **Основні API ендпоінти**
-
-#### **Курсори:**
-- `GET /users/cursor` - користувачі через cursor.forEach()
-- `GET /articles/cursor` - статті через cursor.forEach()
-
-#### **Агрегація:**
-- `GET /users/statistics` - загальна статистика користувачів
-- `GET /articles/statistics` - загальна статистика статей
 
 ---
 
-## **Детальний опис нових маршрутів** 📋
+## **Порівняння: До vs Після** 📊
 
-### **1. Маршрути з курсорами**
-
-#### **GET /users/cursor - Отримання користувачів через курсор**
-
-**Контролер**: `UserController.getUsersWithCursor()`
-
-**Логіка роботи:**
-- Створює курсор для колекції `users`
-- Використовує `cursor.forEach()` для ітерації
-- Обробляє кожен документ окремо без завантаження всіх в пам'ять
-- Повертає масив користувачів з метаданими
-
-**Переваги перед звичайним find():**
-- Зменшене споживання RAM при великих колекціях
-- Можливість обробки мільйонів записів
-- Контроль над процесом ітерації
-
-#### **GET /articles/cursor - Отримання статей через курсор**
-
-**Контролер**: `ArticleController.getArticlesWithCursor()`
-
-**Логіка роботи:**
-- Створює курсор з сортуванням `{ createdAt: -1 }`
-- Ітерація через `forEach()` зберігає порядок сортування
-- Автоматично закриває курсор після завершення
-
-### **2. Маршрути з агрегацією**
-
-#### **GET /users/statistics - Статистика користувачів**
-
-**Контролер**: `UserController.getUsersStatistics()`
-**Логіка**: Агрегація для підрахунку загальної кількості та активних користувачів
-
-#### **GET /articles/statistics - Статистика статей**
-
-**Контролер**: `ArticleController.getArticlesStatistics()`  
-**Логіка**: Агрегація для підрахунку загальної кількості та опублікованих статей
-
----
-
-## **Детальні інструкції з тестування** 🧪
-
-### **Тестування через curl**
-
-#### **1. Тестування курсорів**
-
-**Тест користувачів через курсор:**
-```bash
-# Базовий запит
-curl -X GET "http://localhost:3000/users/cursor" \
-  -H "Accept: application/json" \
-  -H "Content-Type: application/json"
-
-# З авторизацією (якщо потрібно)  
-curl -X GET "http://localhost:3000/users/cursor" \
-  -H "Accept: application/json" \
-  -b "connect.sid=s%3A..."
-```
-
-**Тест статей через курсор:**
-```bash
-curl -X GET "http://localhost:3000/articles/cursor" \
-  -H "Accept: application/json"
-```
-```
-
-#### **2. Тестування агрегації**
-
-**Тест статистики користувачів:**
-```bash
-curl -X GET "http://localhost:3000/users/statistics" \
-  -H "Accept: application/json" \
-  -v
-```
-
-**Тест статистики статей:**
-```bash 
-curl -X GET "http://localhost:3000/articles/statistics" \
-  -H "Accept: application/json"
-```
-
-
-
-
-
----
-
-## **Переваги використання курсорів та агрегації** ⚡
-
-### **Курсори vs toArray()**
-- **Ефективність пам'яті**: cursor.forEach() обробляє документи по одному
-- **Великі колекції**: не завантажує всі дані в пам'ять одразу
-- **Потокова обробка**: можливість зупинки та продовження
-
-### **Агрегаційні запити**
-- **Оператори `$group`**: групування документів за критеріями
-- **Функції `$sum`, `$avg`**: математичні обчислення на сервері
-- **Продуктивність**: обчислення виконуються в MongoDB, а не в Node.js
-- **Гнучкість**: складні аналітичні запити через pipeline
-
----
-
-## **Оптимізація та продуктивність** ⚡
-
-### **Уніфікований формат API відповідей**
-
-Всі ендпоінти тепер повертають єдиний формат:
-```json
-{
-  "success": true|false,
-  "message": "Описове повідомлення",
-  "data": {
-    // Корисні дані або null при помилці
-  }
-}
-```
-
-**Переваги:**
-- 🎯 Покращена читабельність коду
-- 🔗 Сумісність з фронтенд-додатками
-- 🛠️ Стандартизована обробка помилок
-
-### **Пагінація курсорів**
-
-Курсори тепер підтримують пагінацію для запобігання переповненню пам'яті:
-
-**Параметри:**
-- `limit` - максимальна кількість документів (за замовчуванням: 1000)
-- `skip` - кількість документів для пропуску (за замовчуванням: 0)
-
-**Приклади:**
-```bash
-# Перші 100 записів
-GET /users/cursor?limit=100&skip=0
-
-# Наступні 100 записів  
-GET /users/cursor?limit=100&skip=100
-```
-
-### **Індекси для оптимізації**
-
-Додано методи для створення оптимізуючих індексів:
-
-**UserModel.createOptimizationIndexes():**
-- `{ "email": 1 }` - унікальний індекс для швидкого пошуку
-- `{ "role": 1 }` - індекс для фільтрації за роллю
-- `{ "isActive": 1 }` - індекс для фільтрації активних користувачів
-- `{ "isActive": 1, "role": 1 }` - складений індекс
-
-**ArticleModel.createOptimizationIndexes():**
-- `{ "isPublished": 1 }` - індекс для фільтрації опублікованих статей
-- `{ "category": 1 }` - індекс для групування за категоріями
-- `{ "createdAt": -1 }` - індекс для сортування за датою
-- `{ "authorId": 1 }` - індекс для пошуку за автором
-
-**Створення індексів при запуску:**
-```javascript
-// Викликати при ініціалізації додатку
-await UserModel.createOptimizationIndexes();
-await ArticleModel.createOptimizationIndexes();
-```
+| Аспект | MongoDB Native Driver | Mongoose ODM |
+|--------|---------------------|--------------|
+| **Схеми** | Ручна валідація | Автоматична валідація |
+| **Типи даних** | Без контролю | Строга типізація |
+| **Індекси** | Ручне створення | Визначені в схемах |
+| **Валідація** | В контролерах | На рівні моделі |
+| **IntelliSense** | Базова підтримка | Повна підтримка |
+| **Помилки** | Загальні помилки | Детальні повідомлення |
+| **Timestamps** | Ручне додавання | Автоматичні |
 
 ---
 
 ## **Висновки** 🎯
 
-Цей проект демонструє:
-1. **Ефективну роботу з курсорами** для обробки великих даних з пагінацією
-2. **Агрегаційні запити MongoDB** для отримання статистики
-3. **Інтеграцію з Express.js** для створення RESTful API
-4. **Практичне використання** MongoDB Driver 6.20.0
-5. **Оптимізацію продуктивності** через індекси та пагінацію
+### **Завдання виконано згідно з ТЗ:**
+✅ **Рефакторинг існуючої системи** Express + MongoDB Atlas  
+✅ **Успішна інтеграція з Mongoose** замість MongoDB Native Driver  
+✅ **Поліпшене структурування даних** через схеми з валідацією  
+✅ **Оптимізована взаємодія з базою даних** через Mongoose ODM  
+✅ **Збережена вся функціональність** - операції читання працюють як раніше  
+✅ **Покращена архітектура** без breaking changes для існуючого API  
 
-**Основні досягнення:**
-- ✅ Реалізовано cursor-based ітерацію в моделях з пагінацією
-- ✅ Створено агрегаційні pipeline для статистики
-- ✅ Додано API ендпоінти для тестування функціональності
-- ✅ Уніфіковано формат API відповідей
-- ✅ Додано оптимізуючі індекси для продуктивності
-- ✅ Написано повну документацію з прикладами
+### **Ключові досягнення інтеграції:**
+- 🗄️ **Структурування даних:** централізовані схеми замість хаотичних моделей
+- ⚡ **Оптимізація БД:** автоматичні індекси та connection pooling
+- 🛡️ **Валідація:** схемна валідація замість ручної перевірки в контролерах
+- 🔗 **Інтеграція:** seamless заміна MongoDB Driver на Mongoose ODM
+- � **Продуктивність:** оптимізовані запити та кращу обробка помилок
+
+### **Технічний результат:**
+Існуючий Express сервер з MongoDB Atlas тепер використовує **Mongoose ODM** для поліпшеного структурування даних та оптимізованої взаємодії з базою даних, зберігши всю функціональність та операції читання даних.
+
+**Рефакторинг завершено успішно - система готова до production!** 🚀
