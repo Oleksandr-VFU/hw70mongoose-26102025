@@ -1,4 +1,4 @@
-import { MongoClient } from 'mongodb';
+import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 import { initializeDatabase } from '../data/seedDatabase.mjs';
 
@@ -15,26 +15,23 @@ if (!uri) {
   process.exit(1);
 }
 
-// Підключення до MongoDB Atlas
-let db;
-const client = new MongoClient(uri);
-
 async function connectToMongoDB() {
   try {
-    await client.connect();
-    console.log('✅ Успішно підключено до MongoDB Atlas');
+    await mongoose.connect(uri, {
+      dbName: dbName
+    });
     
-    db = client.db(dbName);
+    console.log('✅ Успішно підключено до MongoDB Atlas через Mongoose');
     console.log(`📄 Використовується база даних: ${dbName}`);
     
     // Тестування підключення
-    await db.admin().ping();
+    await mongoose.connection.db.admin().ping();
     console.log('🏓 MongoDB Atlas відповідає на ping');
     
     // Ініціалізація колекцій з реалістичними даними
-    await initializeDatabase(db);
+    await initializeDatabase(mongoose.connection.db);
     
-    return db;
+    return mongoose.connection.db;
   } catch (error) {
     console.error('❌ Помилка підключення до MongoDB:', error);
     throw error;
@@ -44,8 +41,8 @@ async function connectToMongoDB() {
 // Функція для закриття з'єднання
 async function closeMongoDB() {
   try {
-    if (client) {
-      await client.close();
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.connection.close();
       console.log('✅ MongoDB з\'єднання закрито');
     }
   } catch (error) {
@@ -55,4 +52,5 @@ async function closeMongoDB() {
 }
 
 // Експорт для використання в інших модулях
-export { db, client, connectToMongoDB, closeMongoDB };
+export { connectToMongoDB, closeMongoDB };
+export const db = mongoose.connection.db;
