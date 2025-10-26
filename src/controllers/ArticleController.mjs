@@ -13,13 +13,13 @@ export class ArticleController {
       const acceptsHtml = req.headers.accept && req.headers.accept.includes('text/html');
       
       if (acceptsHtml) {
-        const articles = await ArticleModel.getAll();
+        const articles = await ArticleModel.find({}).sort({ createdAt: -1 });
         res.render('articles/articles.ejs', { 
           title: 'Статті',
           articles: articles
         });
       } else {
-        const articles = await ArticleModel.getAll();
+        const articles = await ArticleModel.find({}).sort({ createdAt: -1 });
         res.json(ArticleView.renderArticlesList(articles));
       }
     } catch (error) {
@@ -34,7 +34,11 @@ export class ArticleController {
       const articleId = req.params.articleId;
       const acceptsHtml = req.headers.accept && req.headers.accept.includes('text/html');
       
-      const article = await ArticleModel.getById(articleId);
+      const article = await ArticleModel.findOneAndUpdate(
+        { _id: parseInt(articleId) },
+        { $inc: { views: 1 } },
+        { new: true }
+      );
       
       if (!article) {
         if (acceptsHtml) {
@@ -71,17 +75,22 @@ export class ArticleController {
       // Безпечне отримання даних авторизованого користувача
       const { authorId, authorName } = getAuthorInfo(req);
 
-      const articleData = {
+      // Генеруємо наступний ID
+      const lastArticle = await ArticleModel.findOne({}, {}, { sort: { _id: -1 } });
+      const nextId = lastArticle ? lastArticle._id + 1 : 1;
+
+      const newArticle = new ArticleModel({
+        _id: nextId,
         ...req.body,
         authorId,
-        authorName,
-        category: 'Загальне',
-        tags: []
-      };
+        author: authorName,
+        category: req.body.category || 'Загальне',
+        tags: req.body.tags || []
+      });
       
-      const created = await ArticleModel.create(articleData);
+      const savedArticle = await newArticle.save();
       
-      if (created) {
+      if (savedArticle) {
         res.status(201).json(ArticleView.renderCreated());
       } else {
         res.status(500).send('Помилка створення статті');
@@ -97,7 +106,11 @@ export class ArticleController {
     try {
       const articleId = req.params.articleId;
       const articleData = req.body;
-      const updated = await ArticleModel.update(articleId, articleData);
+      const updated = await ArticleModel.findOneAndUpdate(
+        { _id: parseInt(articleId) },
+        articleData,
+        { new: true }
+      );
       
       if (updated) {
         res.json(ArticleView.renderUpdated());
@@ -114,7 +127,7 @@ export class ArticleController {
   static async deleteArticle(req, res) {
     try {
       const articleId = req.params.articleId;
-      const deleted = await ArticleModel.delete(articleId);
+      const deleted = await ArticleModel.findOneAndDelete({ _id: parseInt(articleId) });
       
       if (deleted) {
         res.json(ArticleView.renderDeleted());
@@ -133,18 +146,24 @@ export class ArticleController {
       // Безпечне отримання даних авторизованого користувача
       const { authorId, authorName } = getAuthorInfo(req);
 
+      // Генеруємо наступний ID
+      const lastArticle = await ArticleModel.findOne({}, {}, { sort: { _id: -1 } });
+      const nextId = lastArticle ? lastArticle._id + 1 : 1;
+
       const articleData = {
+        _id: nextId,
         ...req.body,
         authorId,
         authorName
       };
 
-      const result = await ArticleModel.insertOne(articleData);
+      const newArticle = new ArticleModel(articleData);
+      const savedArticle = await newArticle.save();
       
-      if (result.success) {
+      if (savedArticle) {
         res.status(201).json({
           message: 'Статтю успішно створено',
-          article: result.article
+          article: savedArticle
         });
       } else {
         res.status(500).json({ error: 'Помилка створення статті' });
@@ -161,18 +180,23 @@ export class ArticleController {
       // Безпечне отримання даних авторизованого користувача
       const { authorId, authorName } = getAuthorInfo(req);
 
+      // Генеруємо ID для всіх статей
+      const lastArticle = await ArticleModel.findOne({}, {}, { sort: { _id: -1 } });
+      let nextId = lastArticle ? lastArticle._id + 1 : 1;
+
       const articlesData = req.body.map(articleData => ({
+        _id: nextId++,
         ...articleData,
         authorId,
         authorName
       }));
 
-      const result = await ArticleModel.insertMany(articlesData);
+      const savedArticles = await ArticleModel.insertMany(articlesData);
       
-      if (result.success) {
+      if (savedArticles && savedArticles.length > 0) {
         res.status(201).json({
-          message: `Успішно створено ${result.insertedCount} статей`,
-          articles: result.articles
+          message: `Успішно створено ${savedArticles.length} статей`,
+          articles: savedArticles
         });
       } else {
         res.status(500).json({ error: 'Помилка створення статей' });
@@ -187,12 +211,13 @@ export class ArticleController {
   static async updateOneArticle(req, res) {
     try {
       const { filter, update } = req.body;
-      const result = await ArticleModel.updateOneByFilter(filter, update);
+      const result = await ArticleModel.updateOne(filter, update);
       
-      if (result.success) {
+      if (result.matchedCount > 0) {
         res.json({
           message: 'Статтю успішно оновлено',
-          article: result.article
+          matchedCount: result.matchedCount,
+          modifiedCount: result.modifiedCount
         });
       } else {
         res.status(404).json({ error: 'Стаття не знайдена' });
@@ -207,10 +232,10 @@ export class ArticleController {
   static async updateManyArticles(req, res) {
     try {
       const { filter, update } = req.body;
-      const result = await ArticleModel.updateManyByFilter(filter, update);
+      const result = await ArticleModel.updateMany(filter, update);
       
       res.json({
-        message: result.message,
+        message: `Оновлено ${result.modifiedCount} з ${result.matchedCount} статей`,
         matchedCount: result.matchedCount,
         modifiedCount: result.modifiedCount
       });
@@ -234,12 +259,13 @@ export class ArticleController {
         authorName
       };
 
-      const result = await ArticleModel.replaceOneByFilter(filter, enrichedReplacement);
+      const result = await ArticleModel.replaceOne(filter, enrichedReplacement);
       
-      if (result.success) {
+      if (result.matchedCount > 0) {
         res.json({
           message: 'Статтю успішно замінено',
-          article: result.article
+          matchedCount: result.matchedCount,
+          modifiedCount: result.modifiedCount
         });
       } else {
         res.status(404).json({ error: 'Стаття не знайдена' });
@@ -254,12 +280,12 @@ export class ArticleController {
   static async deleteOneArticle(req, res) {
     try {
       const { filter } = req.body;
-      const result = await ArticleModel.deleteOneByFilter(filter);
+      const result = await ArticleModel.deleteOne(filter);
       
-      if (result.success) {
+      if (result.deletedCount > 0) {
         res.json({
-          message: result.message,
-          deletedArticle: result.deletedArticle
+          message: 'Статтю успішно видалено',
+          deletedCount: result.deletedCount
         });
       } else {
         res.status(404).json({ error: 'Стаття не знайдена' });
@@ -274,11 +300,11 @@ export class ArticleController {
   static async deleteManyArticles(req, res) {
     try {
       const { filter } = req.body;
-      const result = await ArticleModel.deleteManyByFilter(filter);
+      const result = await ArticleModel.deleteMany(filter);
       
-      if (result.success) {
+      if (result.deletedCount > 0) {
         res.json({
-          message: result.message,
+          message: `Видалено ${result.deletedCount} статей`,
           deletedCount: result.deletedCount
         });
       } else {
@@ -298,7 +324,7 @@ export class ArticleController {
       const parsedFilter = JSON.parse(filter);
       const parsedProjection = JSON.parse(projection);
       
-      const articles = await ArticleModel.findWithProjection(parsedFilter, parsedProjection);
+      const articles = await ArticleModel.find(parsedFilter, parsedProjection);
       
       res.json({
         message: `Знайдено ${articles.length} статей`,
@@ -319,17 +345,26 @@ export class ArticleController {
         skip: skip ? parseInt(skip) : 0
       };
       
-      const result = await ArticleModel.getAllWithCursor(options);
+      const articles = await ArticleModel.find({})
+        .skip(options.skip)
+        .limit(options.limit);
+      
+      const totalCount = await ArticleModel.countDocuments({});
+      const hasMore = (options.skip + options.limit) < totalCount;
       
       res.json({
         success: true,
-        message: `Отримано ${result.count} статей за допомогою курсора`,
+        message: `Отримано ${articles.length} статей за допомогою курсора`,
         data: {
           method: 'cursor',
-          articles: result.articles,
-          count: result.count,
-          hasMore: result.hasMore,
-          pagination: result.pagination
+          articles: articles,
+          count: articles.length,
+          hasMore: hasMore,
+          pagination: {
+            skip: options.skip,
+            limit: options.limit,
+            total: totalCount
+          }
         }
       });
     } catch (error) {
@@ -345,14 +380,51 @@ export class ArticleController {
   // GET /articles/statistics - отримання статистики статей
   static async getArticlesStatistics(req, res) {
     try {
-      const statistics = await ArticleModel.getStatistics();
+      const statistics = await ArticleModel.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalArticles: { $sum: 1 },
+            publishedArticles: { 
+              $sum: { $cond: [{ $eq: ["$status", "published"] }, 1, 0] }
+            },
+            totalViews: { $sum: "$views" },
+            totalLikes: { $sum: "$likes" },
+            categoryCounts: {
+              $push: "$category"
+            },
+            avgViewsPerArticle: { $avg: "$views" },
+            avgLikesPerArticle: { $avg: "$likes" }
+          }
+        },
+        {
+          $addFields: {
+            categoryStatistics: {
+              $reduce: {
+                input: "$categoryCounts",
+                initialValue: {},
+                in: {
+                  $mergeObjects: [
+                    "$$value",
+                    {
+                      $arrayToObject: [
+                        [{ k: "$$this", v: { $add: [{ $ifNull: [{ $getField: { field: "$$this", input: "$$value" } }, 0] }, 1] } }]
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]);
       
       res.json({
         success: true,
         message: 'Статистика статей успішно отримана',
         data: {
           method: 'aggregation', 
-          statistics: statistics
+          statistics: statistics[0] || {}
         }
       });
     } catch (error) {

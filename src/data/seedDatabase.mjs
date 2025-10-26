@@ -1,4 +1,5 @@
 import bcrypt from 'bcryptjs';
+import { UserModel, ArticleModel } from '../models/index.mjs';
 
 /**
  * Реалістичні дані для ініціалізації MongoDB колекцій
@@ -440,47 +441,45 @@ Jest надає потужні можливості для мокування, �
 };
 
 /**
- * Функція для ініціалізації колекцій у MongoDB
+ * Функція для ініціалізації колекцій у MongoDB з використанням Mongoose
  */
-export const initializeDatabase = async (db) => {
+export const initializeDatabase = async () => {
   try {
     console.log('🚀 Починаємо ініціалізацію бази даних...');
 
-    // Перевіряємо чи колекції вже існують
-    const collections = await db.listCollections().toArray();
-    const collectionNames = collections.map(col => col.name);
+    // Перевіряємо чи дані вже існують
+    const existingUsersCount = await UserModel.countDocuments();
+    const existingArticlesCount = await ArticleModel.countDocuments();
 
     // Ініціалізація колекції користувачів
-    if (!collectionNames.includes('users')) {
+    if (existingUsersCount === 0) {
       console.log('👥 Створюємо колекцію users...');
-      const usersCollection = db.collection('users');
       const usersData = await getUsersData();
       
-      await usersCollection.insertMany(usersData);
+      await UserModel.insertMany(usersData);
       
       console.log(`✅ Створено ${usersData.length} користувачів`);
     } else {
-      console.log('👥 Колекція users вже існує');
+      console.log('👥 Колекція users вже містить дані');
     }
 
     // Ініціалізація колекції статей
-    if (!collectionNames.includes('articles')) {
+    if (existingArticlesCount === 0) {
       console.log('📚 Створюємо колекцію articles...');
-      const articlesCollection = db.collection('articles');
       const articlesData = getArticlesData();
       
-      await articlesCollection.insertMany(articlesData);
+      await ArticleModel.insertMany(articlesData);
       
       console.log(`✅ Створено ${articlesData.length} статей`);
     } else {
-      console.log('📚 Колекція articles вже існує');
+      console.log('📚 Колекція articles вже містить дані');
     }
 
     console.log('🎉 Ініціалізація бази даних завершена успішно!');
     
     // Виводимо статистику
-    const usersCount = await db.collection('users').countDocuments();
-    const articlesCount = await db.collection('articles').countDocuments();
+    const usersCount = await UserModel.countDocuments();
+    const articlesCount = await ArticleModel.countDocuments();
     
     console.log(`📊 Статистика бази даних:`);
     console.log(`   👥 Користувачів: ${usersCount}`);

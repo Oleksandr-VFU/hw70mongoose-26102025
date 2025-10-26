@@ -29,7 +29,7 @@ async function connectToMongoDB() {
     console.log('🏓 MongoDB Atlas відповідає на ping');
     
     // Ініціалізація колекцій з реалістичними даними
-    await initializeDatabase(mongoose.connection.db);
+    await initializeDatabase();
     
     return mongoose.connection.db;
   } catch (error) {

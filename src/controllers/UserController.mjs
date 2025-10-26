@@ -12,13 +12,13 @@ export class UserController {
       const acceptsHtml = req.headers.accept && req.headers.accept.includes('text/html');
       
       if (acceptsHtml) {
-        const users = await UserModel.getAll();
+        const users = await UserModel.find({});
         res.render('users/users', { 
           title: 'Користувачі',
           users: users
         });
       } else {
-        const users = await UserModel.getAll();
+        const users = await UserModel.find({});
         res.json(UserView.renderUsersList(users));
       }
     } catch (error) {
@@ -33,7 +33,7 @@ export class UserController {
       const userId = req.params.userId;
       const acceptsHtml = req.headers.accept && req.headers.accept.includes('text/html');
       
-      const user = await UserModel.getById(userId);
+      const user = await UserModel.findOne({ _id: parseInt(userId) });
       
       if (!user) {
         if (acceptsHtml) {
@@ -68,9 +68,19 @@ export class UserController {
   static async createUser(req, res) {
     try {
       const userData = req.body;
-      const created = await UserModel.create(userData);
       
-      if (created) {
+      // Генеруємо наступний ID
+      const lastUser = await UserModel.findOne({}, {}, { sort: { _id: -1 } });
+      const nextId = lastUser ? lastUser._id + 1 : 1;
+      
+      const newUser = new UserModel({
+        _id: nextId,
+        ...userData
+      });
+      
+      const savedUser = await newUser.save();
+      
+      if (savedUser) {
         res.status(201).json(UserView.renderCreated());
       } else {
         res.status(500).send('Помилка створення користувача');
@@ -86,7 +96,11 @@ export class UserController {
     try {
       const userId = req.params.userId;
       const userData = req.body;
-      const updated = await UserModel.update(userId, userData);
+      const updated = await UserModel.findOneAndUpdate(
+        { _id: parseInt(userId) },
+        userData,
+        { new: true }
+      );
       
       if (updated) {
         res.json(UserView.renderUpdated());
@@ -103,7 +117,7 @@ export class UserController {
   static async deleteUser(req, res) {
     try {
       const userId = req.params.userId;
-      const deleted = await UserModel.delete(userId);
+      const deleted = await UserModel.findOneAndDelete({ _id: parseInt(userId) });
       
       if (deleted) {
         res.json(UserView.renderDeleted());
@@ -120,12 +134,22 @@ export class UserController {
   static async insertOneUser(req, res) {
     try {
       const userData = req.body;
-      const result = await UserModel.insertOne(userData);
       
-      if (result.success) {
+      // Генеруємо наступний ID
+      const lastUser = await UserModel.findOne({}, {}, { sort: { _id: -1 } });
+      const nextId = lastUser ? lastUser._id + 1 : 1;
+      
+      const newUser = new UserModel({
+        _id: nextId,
+        ...userData
+      });
+      
+      const savedUser = await newUser.save();
+      
+      if (savedUser) {
         res.status(201).json({
           message: 'Користувача успішно створено',
-          user: result.user
+          user: savedUser
         });
       } else {
         res.status(500).json({ error: 'Помилка створення користувача' });
@@ -140,12 +164,26 @@ export class UserController {
   static async insertManyUsers(req, res) {
     try {
       const usersData = req.body;
-      const result = await UserModel.insertMany(usersData);
       
-      if (result.success) {
+      if (!Array.isArray(usersData) || usersData.length === 0) {
+        return res.status(400).json({ error: 'usersData повинно бути непорожнім масивом' });
+      }
+
+      // Генеруємо ID для кожного користувача
+      const lastUser = await UserModel.findOne({}, {}, { sort: { _id: -1 } });
+      let nextId = lastUser ? lastUser._id + 1 : 1;
+      
+      const usersToInsert = usersData.map(userData => ({
+        _id: nextId++,
+        ...userData
+      }));
+      
+      const savedUsers = await UserModel.insertMany(usersToInsert);
+      
+      if (savedUsers) {
         res.status(201).json({
-          message: `Успішно створено ${result.insertedCount} користувачів`,
-          users: result.users
+          message: `Успішно створено ${savedUsers.length} користувачів`,
+          users: savedUsers
         });
       } else {
         res.status(500).json({ error: 'Помилка створення користувачів' });
@@ -160,12 +198,13 @@ export class UserController {
   static async updateOneUser(req, res) {
     try {
       const { filter, update } = req.body;
-      const result = await UserModel.updateOneByFilter(filter, update);
+      const result = await UserModel.updateOne(filter, update);
       
-      if (result.success) {
+      if (result.matchedCount > 0) {
         res.json({
           message: 'Користувача успішно оновлено',
-          user: result.user
+          matchedCount: result.matchedCount,
+          modifiedCount: result.modifiedCount
         });
       } else {
         res.status(404).json({ error: 'Користувач не знайдений' });
@@ -180,10 +219,10 @@ export class UserController {
   static async updateManyUsers(req, res) {
     try {
       const { filter, update } = req.body;
-      const result = await UserModel.updateManyByFilter(filter, update);
+      const result = await UserModel.updateMany(filter, update);
       
       res.json({
-        message: result.message,
+        message: `Оновлено ${result.modifiedCount} з ${result.matchedCount} користувачів`,
         matchedCount: result.matchedCount,
         modifiedCount: result.modifiedCount
       });
@@ -197,12 +236,13 @@ export class UserController {
   static async replaceOneUser(req, res) {
     try {
       const { filter, replacement } = req.body;
-      const result = await UserModel.replaceOneByFilter(filter, replacement);
+      const result = await UserModel.replaceOne(filter, replacement);
       
-      if (result.success) {
+      if (result.matchedCount > 0) {
         res.json({
           message: 'Користувача успішно замінено',
-          user: result.user
+          matchedCount: result.matchedCount,
+          modifiedCount: result.modifiedCount
         });
       } else {
         res.status(404).json({ error: 'Користувач не знайдений' });
@@ -217,12 +257,12 @@ export class UserController {
   static async deleteOneUser(req, res) {
     try {
       const { filter } = req.body;
-      const result = await UserModel.deleteOneByFilter(filter);
+      const result = await UserModel.deleteOne(filter);
       
-      if (result.success) {
+      if (result.deletedCount > 0) {
         res.json({
-          message: result.message,
-          deletedUser: result.deletedUser
+          message: 'Користувача успішно видалено',
+          deletedCount: result.deletedCount
         });
       } else {
         res.status(404).json({ error: 'Користувач не знайдений' });
@@ -237,11 +277,11 @@ export class UserController {
   static async deleteManyUsers(req, res) {
     try {
       const { filter } = req.body;
-      const result = await UserModel.deleteManyByFilter(filter);
+      const result = await UserModel.deleteMany(filter);
       
-      if (result.success) {
+      if (result.deletedCount > 0) {
         res.json({
-          message: result.message,
+          message: `Видалено ${result.deletedCount} користувачів`,
           deletedCount: result.deletedCount
         });
       } else {
@@ -261,7 +301,7 @@ export class UserController {
       const parsedFilter = JSON.parse(filter);
       const parsedProjection = JSON.parse(projection);
       
-      const users = await UserModel.findWithProjection(parsedFilter, parsedProjection);
+      const users = await UserModel.find(parsedFilter, parsedProjection);
       
       res.json({
         message: `Знайдено ${users.length} користувачів`,
@@ -282,17 +322,26 @@ export class UserController {
         skip: skip ? parseInt(skip) : 0
       };
       
-      const result = await UserModel.getAllWithCursor(options);
+      const users = await UserModel.find({})
+        .skip(options.skip)
+        .limit(options.limit);
+      
+      const totalCount = await UserModel.countDocuments({});
+      const hasMore = (options.skip + options.limit) < totalCount;
       
       res.json({
         success: true,
-        message: `Отримано ${result.count} користувачів за допомогою курсора`,
+        message: `Отримано ${users.length} користувачів за допомогою курсора`,
         data: {
           method: 'cursor',
-          users: result.users,
-          count: result.count,
-          hasMore: result.hasMore,
-          pagination: result.pagination
+          users: users,
+          count: users.length,
+          hasMore: hasMore,
+          pagination: {
+            skip: options.skip,
+            limit: options.limit,
+            total: totalCount
+          }
         }
       });
     } catch (error) {
@@ -308,14 +357,47 @@ export class UserController {
   // GET /users/statistics - отримання статистики користувачів
   static async getUsersStatistics(req, res) {
     try {
-      const statistics = await UserModel.getStatistics();
+      const statistics = await UserModel.aggregate([
+        {
+          $group: {
+            _id: null,
+            totalUsers: { $sum: 1 },
+            activeUsers: { 
+              $sum: { $cond: [{ $eq: ["$isActive", true] }, 1, 0] }
+            },
+            usersByRole: {
+              $push: "$role"
+            }
+          }
+        },
+        {
+          $addFields: {
+            roleStatistics: {
+              $reduce: {
+                input: "$usersByRole",
+                initialValue: {},
+                in: {
+                  $mergeObjects: [
+                    "$$value",
+                    {
+                      $arrayToObject: [
+                        [{ k: "$$this", v: { $add: [{ $ifNull: [{ $getField: { field: "$$this", input: "$$value" } }, 0] }, 1] } }]
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      ]);
       
       res.json({
         success: true,
         message: 'Статистика користувачів успішно отримана',
         data: {
           method: 'aggregation',
-          statistics: statistics
+          statistics: statistics[0] || {}
         }
       });
     } catch (error) {

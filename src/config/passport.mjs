@@ -10,7 +10,7 @@ passport.use(new LocalStrategy({
 }, async (email, password, done) => {
   try {
     // Знаходимо користувача за email в MongoDB
-    const user = await UserModel.findByEmail(email);
+    const user = await UserModel.findOne({ email });
     
     if (!user) {
       return done(null, false, { message: 'Неправильний email або пароль' });
@@ -52,7 +52,7 @@ passport.serializeUser((user, done) => {
 // Десеріалізація користувача з сесії з MongoDB
 passport.deserializeUser(async (id, done) => {
   try {
-    const user = await UserModel.getById(id);
+    const user = await UserModel.findOne({ _id: parseInt(id) });
     
     if (user) {
       const userWithoutPassword = {
@@ -79,7 +79,7 @@ passport.deserializeUser(async (id, done) => {
 // Функції для роботи з користувачами через MongoDB
 export const findUserByEmail = async (email) => {
   try {
-    return await UserModel.findByEmail(email);
+    return await UserModel.findOne({ email });
   } catch (error) {
     console.error('Помилка пошуку користувача за email:', error);
     return null;
@@ -88,7 +88,7 @@ export const findUserByEmail = async (email) => {
 
 export const findUserById = async (id) => {
   try {
-    return await UserModel.getById(id);
+    return await UserModel.findOne({ _id: parseInt(id) });
   } catch (error) {
     console.error('Помилка пошуку користувача за ID:', error);
     return null;
@@ -101,7 +101,7 @@ export const createUser = async (userData) => {
     const { username, email, password, firstName, lastName } = userData;
     
     // Перевіряємо чи користувач з таким email існує
-    const existingUser = await UserModel.findByEmail(email);
+    const existingUser = await UserModel.findOne({ email });
     if (existingUser) {
       throw new Error('Користувач з таким email вже існує');
     }
@@ -109,30 +109,35 @@ export const createUser = async (userData) => {
     // Хешуємо пароль
     const hashedPassword = await bcrypt.hash(password, 10);
     
+    // Генеруємо наступний ID
+    const lastUser = await UserModel.findOne({}, {}, { sort: { _id: -1 } });
+    const nextId = lastUser ? lastUser._id + 1 : 1;
+    
     // Створюємо нового користувача через модель
-    const newUserData = {
+    const newUser = new UserModel({
+      _id: nextId,
       username,
       email,
       password: hashedPassword,
       role: 'user',
       firstName: firstName || '',
       lastName: lastName || ''
-    };
+    });
     
-    const result = await UserModel.insertOne(newUserData);
+    const savedUser = await newUser.save();
     
-    if (result.success) {
+    if (savedUser) {
       // Повертаємо користувача без пароля з повними даними
       return {
-        id: result.user._id,
-        username: result.user.username,
-        email: result.user.email,
-        role: result.user.role,
-        firstName: result.user.firstName || '',
-        lastName: result.user.lastName || '',
-        isActive: result.user.isActive !== undefined ? result.user.isActive : true,
-        createdAt: result.user.createdAt,
-        updatedAt: result.user.updatedAt
+        id: savedUser._id,
+        username: savedUser.username,
+        email: savedUser.email,
+        role: savedUser.role,
+        firstName: savedUser.firstName || '',
+        lastName: savedUser.lastName || '',
+        isActive: savedUser.isActive !== undefined ? savedUser.isActive : true,
+        createdAt: savedUser.createdAt,
+        updatedAt: savedUser.updatedAt
       };
     } else {
       throw new Error('Помилка створення користувача в базі даних');
